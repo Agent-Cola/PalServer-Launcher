@@ -336,6 +336,270 @@ namespace PalServerLauncher
             return settings;
         }
 
+        public static bool SaveRestApiSettings(string iniPath, string adminPassword, bool restApiEnabled, int restApiPort, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(iniPath) || !File.Exists(iniPath))
+            {
+                error = "PalWorldSettings.ini was not found.";
+                return false;
+            }
+            if (restApiPort < 1 || restApiPort > 65535)
+            {
+                error = "REST API port must be between 1 and 65535.";
+                return false;
+            }
+
+            try
+            {
+                string raw = File.ReadAllText(iniPath, Encoding.UTF8);
+                string newline = raw.Contains("\r\n") ? "\r\n" : "\n";
+
+                Dictionary<string, string> updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                updates["AdminPassword"] = FormatQuotedValue(adminPassword ?? string.Empty);
+                updates["RESTAPIEnabled"] = restApiEnabled ? "True" : "False";
+                updates["RESTAPIPort"] = restApiPort.ToString();
+
+                int optIndex = IndexOfOptionSettings(raw);
+                string updated;
+                if (optIndex >= 0)
+                {
+                    int openParen = raw.IndexOf('(', optIndex);
+                    int closeParen = FindMatchingCloseParen(raw, openParen);
+                    if (openParen < 0 || closeParen < 0)
+                    {
+                        error = "Could not parse OptionSettings=(...) in PalWorldSettings.ini.";
+                        return false;
+                    }
+
+                    string inner = raw.Substring(openParen + 1, closeParen - openParen - 1);
+                    string newInner = ReplaceOrAppendOptionValues(inner, updates);
+                    updated = raw.Substring(0, openParen + 1) + newInner + raw.Substring(closeParen);
+                }
+                else
+                {
+                    string optionLine = string.Format(
+                        "OptionSettings=(AdminPassword={0},RESTAPIEnabled={1},RESTAPIPort={2})",
+                        updates["AdminPassword"],
+                        updates["RESTAPIEnabled"],
+                        updates["RESTAPIPort"]);
+
+                    if (raw.IndexOf("[/Script/Pal.PalGameWorldSettings]", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        updated = raw.TrimEnd('\r', '\n') + newline + optionLine + newline;
+                    }
+                    else
+                    {
+                        string prefix = raw.Length > 0 ? raw.TrimEnd('\r', '\n') + newline + newline : string.Empty;
+                        updated = prefix + "[/Script/Pal.PalGameWorldSettings]" + newline + optionLine + newline;
+                    }
+                }
+
+                // Write UTF-8 without BOM (Unreal Engine INI standard)
+                File.WriteAllText(iniPath, updated, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static string FormatQuotedValue(string value)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            foreach (char c in value)
+            {
+                if (c == '\\' || c == '"')
+                {
+                    sb.Append('\\');
+                }
+                sb.Append(c);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private static int IndexOfOptionSettings(string text)
+        {
+            int pos = 0;
+            while (pos < text.Length)
+            {
+                int lineEnd = text.IndexOf('\n', pos);
+                if (lineEnd < 0)
+                {
+                    lineEnd = text.Length;
+                }
+                int scan = pos;
+                while (scan < lineEnd && (text[scan] == ' ' || text[scan] == '\t'))
+                {
+                    scan++;
+                }
+                const string marker = "OptionSettings=(";
+                if (lineEnd - scan >= marker.Length &&
+                    string.Compare(text, scan, marker, 0, marker.Length, StringComparison.OrdinalIgnoreCase) == 0)
+                {
+                    return scan;
+                }
+                pos = lineEnd + 1;
+            }
+            return -1;
+        }
+
+        private static int FindMatchingCloseParen(string text, int openParenIndex)
+        {
+            if (openParenIndex < 0)
+            {
+                return -1;
+            }
+            bool inQuotes = false;
+            int depth = 0;
+            for (int i = openParenIndex; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (inQuotes)
+                {
+                    if (c == '\\' && i + 1 < text.Length && (text[i + 1] == '"' || text[i + 1] == '\\'))
+                    {
+                        i++;
+                    }
+                    else if (c == '"')
+                    {
+                        inQuotes = false;
+                    }
+                }
+                else
+                {
+                    if (c == '"')
+                    {
+                        inQuotes = true;
+                    }
+                    else if (c == '(')
+                    {
+                        depth++;
+                    }
+                    else if (c == ')')
+                    {
+                        depth--;
+                        if (depth == 0)
+                        {
+                            return i;
+                        }
+                    }
+                }
+            }
+            return -1;
+        }
+
+        private static string ReplaceOrAppendOptionValues(string inner, Dictionary<string, string> updates)
+        {
+            HashSet<string> applied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            StringBuilder result = new StringBuilder();
+            int i = 0;
+            int len = inner.Length;
+
+            while (i < len)
+            {
+                // Preserve whitespace and commas verbatim
+                int sepStart = i;
+                while (i < len && (inner[i] == ' ' || inner[i] == '\t' || inner[i] == ','))
+                {
+                    i++;
+                }
+                if (i > sepStart)
+                {
+                    result.Append(inner, sepStart, i - sepStart);
+                }
+                if (i >= len)
+                {
+                    break;
+                }
+
+                int keyStart = i;
+                int eq = inner.IndexOf('=', i);
+                if (eq < 0)
+                {
+                    result.Append(inner, keyStart, len - keyStart);
+                    break;
+                }
+
+                string key = inner.Substring(keyStart, eq - keyStart).Trim();
+                int valStart = eq + 1;
+                int j = valStart;
+
+                while (j < len && (inner[j] == ' ' || inner[j] == '\t'))
+                {
+                    j++;
+                }
+
+                int valEnd;
+                if (j < len && inner[j] == '"')
+                {
+                    j++;
+                    while (j < len)
+                    {
+                        if (inner[j] == '\\' && j + 1 < len && (inner[j + 1] == '"' || inner[j + 1] == '\\'))
+                        {
+                            j += 2;
+                        }
+                        else if (inner[j] == '"')
+                        {
+                            j++;
+                            break;
+                        }
+                        else
+                        {
+                            j++;
+                        }
+                    }
+                    valEnd = j;
+                    while (valEnd < len && inner[valEnd] != ',')
+                    {
+                        valEnd++;
+                    }
+                }
+                else
+                {
+                    int comma = inner.IndexOf(',', j);
+                    valEnd = comma < 0 ? len : comma;
+                }
+
+                string replacement;
+                if (updates.TryGetValue(key, out replacement))
+                {
+                    result.Append(inner, keyStart, eq - keyStart + 1);
+                    result.Append(replacement);
+                    applied.Add(key);
+                }
+                else
+                {
+                    result.Append(inner, keyStart, valEnd - keyStart);
+                }
+
+                i = valEnd;
+            }
+
+            // Append any keys that weren't already present
+            foreach (KeyValuePair<string, string> pair in updates)
+            {
+                if (!applied.Contains(pair.Key))
+                {
+                    string current = result.ToString().TrimEnd();
+                    if (current.Length > 0 && !current.EndsWith(","))
+                    {
+                        result.Append(",");
+                    }
+                    result.Append(pair.Key);
+                    result.Append("=");
+                    result.Append(pair.Value);
+                }
+            }
+
+            return result.ToString();
+        }
+
         private static Dictionary<string, string> ParseOptionPairs(string text)
         {
             Dictionary<string, string> dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

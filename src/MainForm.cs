@@ -22,6 +22,7 @@ namespace PalServerLauncher
         private static readonly Color TextMuted = Color.FromArgb(142, 152, 168);
 
         private static readonly Color AccentStart = Color.FromArgb(46, 160, 67);
+        private static readonly Color AccentSave = Color.FromArgb(47, 129, 247);
         private static readonly Color AccentStop = Color.FromArgb(218, 54, 51);
         private static readonly Color AccentButton = Color.FromArgb(52, 59, 73);
         private static readonly Color AccentDisabled = Color.FromArgb(48, 54, 66);
@@ -42,6 +43,12 @@ namespace PalServerLauncher
         private Label _lblStatus;
         private Label _lblUptime;
         private Label _lblApiBadge;
+        private Panel _iniCard;
+        private TextBox _txtAdminPassword;
+        private Button _btnTogglePassword;
+        private CheckBox _chkRestApiEnabled;
+        private TextBox _txtRestApiPort;
+        private Button _btnSaveIni;
         private CheckBox _chkAutoScroll;
         private Button _btnClearLog;
         private RichTextBox _rtbConsole;
@@ -51,6 +58,7 @@ namespace PalServerLauncher
         private Color _dotColor = Color.FromArgb(130, 138, 152);
         private bool _closeAfterStop;
         private int _consoleLineCount;
+        private string _loadedIniPath = string.Empty;
 
         public MainForm()
         {
@@ -68,8 +76,8 @@ namespace PalServerLauncher
         {
             Text = "Palworld Dedicated Server Launcher";
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(920, 600);
-            MinimumSize = new Size(680, 420);
+            Size = new Size(920, 640);
+            MinimumSize = new Size(720, 460);
             BackColor = BgWindow;
             ForeColor = TextPrimary;
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
@@ -83,10 +91,11 @@ namespace PalServerLauncher
             root.Dock = DockStyle.Fill;
             root.Padding = new Padding(14);
             root.ColumnCount = 1;
-            root.RowCount = 4;
+            root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Feature 1: Path selector
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Feature 2: Buttons & status
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // REST API / AdminPassword settings (when INI found)
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // CLI header bar
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Feature 3: Embedded CLI
 
@@ -219,7 +228,102 @@ namespace PalServerLauncher
             ctrlGrid.Controls.Add(_lblApiBadge, 5, 0);
             ctrlCard.Controls.Add(ctrlGrid);
 
-            // --- Row 2: Console Header Strip ---
+            // --- Row 2: PalWorldSettings.ini REST API Config Card (shown when INI exists) ---
+            _iniCard = new Panel();
+            _iniCard.Dock = DockStyle.Fill;
+            _iniCard.BackColor = BgPanel;
+            _iniCard.Padding = new Padding(12, 8, 12, 8);
+            _iniCard.Margin = new Padding(0, 0, 0, 10);
+            _iniCard.Height = 50;
+            _iniCard.Visible = false;
+            _iniCard.Paint += DrawCardBorder;
+
+            TableLayoutPanel iniGrid = new TableLayoutPanel();
+            iniGrid.Dock = DockStyle.Fill;
+            iniGrid.ColumnCount = 7;
+            iniGrid.RowCount = 1;
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Admin Password label
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f)); // Password textbox
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Show/Hide button
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // RESTAPIEnabled checkbox
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port label
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port textbox
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Save button
+            iniGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            Label lblAdminPw = new Label();
+            lblAdminPw.Text = "Admin Password:";
+            lblAdminPw.ForeColor = TextPrimary;
+            lblAdminPw.AutoSize = true;
+            lblAdminPw.Anchor = AnchorStyles.Left;
+            lblAdminPw.Margin = new Padding(0, 0, 8, 0);
+
+            _txtAdminPassword = new TextBox();
+            _txtAdminPassword.Dock = DockStyle.Fill;
+            _txtAdminPassword.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _txtAdminPassword.BackColor = BgConsole;
+            _txtAdminPassword.ForeColor = TextPrimary;
+            _txtAdminPassword.BorderStyle = BorderStyle.FixedSingle;
+            _txtAdminPassword.Font = new Font("Segoe UI", 9.5f);
+            _txtAdminPassword.UseSystemPasswordChar = true;
+            _txtAdminPassword.Margin = new Padding(0, 0, 6, 0);
+            _toolTip.SetToolTip(_txtAdminPassword, "AdminPassword in PalWorldSettings.ini (required for REST API Save / Stop)");
+
+            _btnTogglePassword = CreateStyledButton("Show", AccentButton, TextPrimary, 54, 26);
+            _btnTogglePassword.Font = new Font("Segoe UI", 8.25f);
+            _btnTogglePassword.Anchor = AnchorStyles.Left;
+            _btnTogglePassword.Margin = new Padding(0, 0, 16, 0);
+            _btnTogglePassword.Click += delegate
+            {
+                bool show = _txtAdminPassword.UseSystemPasswordChar;
+                _txtAdminPassword.UseSystemPasswordChar = !show;
+                _btnTogglePassword.Text = show ? "Hide" : "Show";
+            };
+
+            _chkRestApiEnabled = new CheckBox();
+            _chkRestApiEnabled.AutoSize = false;
+            _chkRestApiEnabled.Size = new Size(148, 22);
+            _chkRestApiEnabled.Anchor = AnchorStyles.Left;
+            _chkRestApiEnabled.Margin = new Padding(0, 0, 14, 0);
+            _chkRestApiEnabled.CheckedChanged += delegate { UpdateRestApiCheckboxStyle(); };
+            _toolTip.SetToolTip(_chkRestApiEnabled, "RESTAPIEnabled in PalWorldSettings.ini");
+            UpdateRestApiCheckboxStyle();
+
+            Label lblRestPort = new Label();
+            lblRestPort.Text = "Port:";
+            lblRestPort.ForeColor = TextPrimary;
+            lblRestPort.AutoSize = true;
+            lblRestPort.Anchor = AnchorStyles.Left;
+            lblRestPort.Margin = new Padding(0, 0, 6, 0);
+
+            _txtRestApiPort = new TextBox();
+            _txtRestApiPort.Width = 64;
+            _txtRestApiPort.Anchor = AnchorStyles.Left;
+            _txtRestApiPort.BackColor = BgConsole;
+            _txtRestApiPort.ForeColor = TextPrimary;
+            _txtRestApiPort.BorderStyle = BorderStyle.FixedSingle;
+            _txtRestApiPort.Font = new Font("Segoe UI", 9.5f);
+            _txtRestApiPort.Text = "8212";
+            _txtRestApiPort.Margin = new Padding(0, 0, 14, 0);
+            _toolTip.SetToolTip(_txtRestApiPort, "RESTAPIPort in PalWorldSettings.ini (default 8212)");
+
+            _btnSaveIni = CreateStyledButton("Save", AccentSave, Color.White, 76, 28);
+            _btnSaveIni.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _btnSaveIni.Anchor = AnchorStyles.Right;
+            _btnSaveIni.Margin = new Padding(0);
+            _btnSaveIni.Click += OnSaveIniClick;
+            _toolTip.SetToolTip(_btnSaveIni, "Save AdminPassword, RESTAPIEnabled, and RESTAPIPort to PalWorldSettings.ini");
+
+            iniGrid.Controls.Add(lblAdminPw, 0, 0);
+            iniGrid.Controls.Add(_txtAdminPassword, 1, 0);
+            iniGrid.Controls.Add(_btnTogglePassword, 2, 0);
+            iniGrid.Controls.Add(_chkRestApiEnabled, 3, 0);
+            iniGrid.Controls.Add(lblRestPort, 4, 0);
+            iniGrid.Controls.Add(_txtRestApiPort, 5, 0);
+            iniGrid.Controls.Add(_btnSaveIni, 6, 0);
+            _iniCard.Controls.Add(iniGrid);
+
+            // --- Row 3: Console Header Strip ---
             TableLayoutPanel cliHeader = new TableLayoutPanel();
             cliHeader.Dock = DockStyle.Fill;
             cliHeader.Margin = new Padding(0, 2, 0, 4);
@@ -283,8 +387,9 @@ namespace PalServerLauncher
 
             root.Controls.Add(pathCard, 0, 0);
             root.Controls.Add(ctrlCard, 0, 1);
-            root.Controls.Add(cliHeader, 0, 2);
-            root.Controls.Add(cliFrame, 0, 3);
+            root.Controls.Add(_iniCard, 0, 2);
+            root.Controls.Add(cliHeader, 0, 3);
+            root.Controls.Add(cliFrame, 0, 4);
             Controls.Add(root);
 
             DragEnter += OnPathDragEnter;
@@ -547,6 +652,82 @@ namespace PalServerLauncher
             _lblUptime.Text = string.Format("Uptime {0:00}:{1:00}:{2:00}", (int)up.TotalHours, up.Minutes, up.Seconds);
         }
 
+        private void OnSaveIniClick(object sender, EventArgs e)
+        {
+            PalServerPaths paths = PalServerPaths.Resolve(_txtServerPath.Text);
+            if (!paths.IsValid || !File.Exists(paths.IniPath))
+            {
+                MessageBox.Show(
+                    this,
+                    "PalWorldSettings.ini was not found in \\Pal\\Saved\\Config\\WindowsServer\\.",
+                    "Settings Not Found",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                RefreshApiBadge();
+                return;
+            }
+
+            int port;
+            if (!int.TryParse(_txtRestApiPort.Text.Trim(), out port) || port < 1 || port > 65535)
+            {
+                MessageBox.Show(
+                    this,
+                    "Please enter a valid REST API port between 1 and 65535.",
+                    "Invalid Port",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                _txtRestApiPort.Focus();
+                return;
+            }
+
+            string password = _txtAdminPassword.Text;
+            bool enabled = _chkRestApiEnabled.Checked;
+
+            string err;
+            if (!PalWorldIniSettings.SaveRestApiSettings(paths.IniPath, password, enabled, port, out err))
+            {
+                AppendConsoleLine("[Launcher] Failed to save PalWorldSettings.ini: " + err, LogErrorColor);
+                MessageBox.Show(
+                    this,
+                    "Failed to save PalWorldSettings.ini:\n" + err,
+                    "Save Failed",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return;
+            }
+
+            _loadedIniPath = string.Empty; // Force refresh from saved file
+            RefreshApiBadge();
+
+            if (enabled && string.IsNullOrEmpty(password))
+            {
+                AppendConsoleLine("[Launcher] Saved REST API settings, but AdminPassword is empty (REST API requires a password).", LogWarningColor);
+            }
+            else
+            {
+                AppendConsoleLine("[Launcher] Saved AdminPassword, RESTAPIEnabled, and RESTAPIPort to PalWorldSettings.ini.", LogSuccessColor);
+            }
+
+            if (_controller.IsRunning)
+            {
+                AppendConsoleLine("[Launcher] Restart the server for the new PalWorldSettings.ini values to take effect.", LogWarningColor);
+            }
+        }
+
+        private void UpdateRestApiCheckboxStyle()
+        {
+            if (_chkRestApiEnabled.Checked)
+            {
+                _chkRestApiEnabled.Text = "REST API Enabled";
+                _chkRestApiEnabled.ForeColor = LogSuccessColor;
+            }
+            else
+            {
+                _chkRestApiEnabled.Text = "REST API Disabled";
+                _chkRestApiEnabled.ForeColor = LogErrorColor;
+            }
+        }
+
         private void RefreshApiBadge()
         {
             PalServerPaths paths = PalServerPaths.Resolve(_txtServerPath.Text);
@@ -554,6 +735,8 @@ namespace PalServerLauncher
             {
                 _lblApiBadge.Text = "Save API: Select valid folder";
                 _lblApiBadge.ForeColor = TextMuted;
+                _iniCard.Visible = false;
+                _loadedIniPath = string.Empty;
                 return;
             }
 
@@ -570,6 +753,24 @@ namespace PalServerLauncher
             else
             {
                 _lblApiBadge.ForeColor = TextMuted;
+            }
+
+            if (ini.FileFound)
+            {
+                if (!string.Equals(_loadedIniPath, paths.IniPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    _txtAdminPassword.Text = ini.AdminPassword;
+                    _chkRestApiEnabled.Checked = ini.RestApiEnabled;
+                    UpdateRestApiCheckboxStyle();
+                    _txtRestApiPort.Text = ini.RestApiPort.ToString();
+                    _loadedIniPath = paths.IniPath;
+                }
+                _iniCard.Visible = true;
+            }
+            else
+            {
+                _iniCard.Visible = false;
+                _loadedIniPath = string.Empty;
             }
         }
 

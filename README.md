@@ -41,13 +41,9 @@ A lightweight, standalone Windows GUI launcher (`PalServerLauncher.exe`) for run
 
 ## Recommended Setup (Guaranteed Save Before Stop)
 
-To make sure **`Save / Stop`** explicitly saves your world before shutting down, open:
+To make sure **`Save / Stop`** explicitly saves your world before shutting down, configure `AdminPassword`, `RESTAPIEnabled`, and `RESTAPIPort` directly in the launcher panel (it automatically appears once `Pal\Saved\Config\WindowsServer\PalWorldSettings.ini` is detected) and click **`Save`**.
 
-```text
-<YourServerFolder>\Pal\Saved\Config\WindowsServer\PalWorldSettings.ini
-```
-
-Inside `OptionSettings=(...)`, set an `AdminPassword` and enable the REST API:
+Or edit `<YourServerFolder>\Pal\Saved\Config\WindowsServer\PalWorldSettings.ini` manually inside `OptionSettings=(...)`:
 
 ```ini
 AdminPassword="YourStrongPassword",RESTAPIEnabled=True,RESTAPIPort=8212
