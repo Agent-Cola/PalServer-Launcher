@@ -167,7 +167,9 @@ namespace PalServerLauncher
         private readonly string _iniPath;
         private readonly bool _serverRunning;
         private readonly List<SettingRowItem> _allRows = new List<SettingRowItem>();
+        private readonly Dictionary<string, SettingRowItem> _rowLookup = new Dictionary<string, SettingRowItem>(StringComparer.OrdinalIgnoreCase);
         private readonly List<CategoryGroup> _groups = new List<CategoryGroup>();
+        private bool _isUpdatingDifficulty;
 
         private TextBox _txtSearch;
         private Panel _scrollHost;
@@ -402,6 +404,7 @@ namespace PalServerLauncher
             _contentTable.RowStyles.Clear();
             _contentTable.RowCount = 0;
             _allRows.Clear();
+            _rowLookup.Clear();
             _groups.Clear();
 
             Dictionary<string, CategoryGroup> groupMap = new Dictionary<string, CategoryGroup>(StringComparer.OrdinalIgnoreCase);
@@ -435,13 +438,168 @@ namespace PalServerLauncher
                 SettingRowItem item = CreateSettingRow(def, val, present, alt);
                 group.Rows.Add(item);
                 _allRows.Add(item);
+                _rowLookup[def.Key] = item;
 
                 AddTableRow(item.RowPanel);
             }
 
+            WireDifficultyHandlers();
+
             _contentTable.ResumeLayout();
             SyncContentWidth();
             UpdateFooterText(_allRows.Count);
+        }
+
+        private void WireDifficultyHandlers()
+        {
+            SettingRowItem diffItem;
+            if (_rowLookup.TryGetValue("Difficulty", out diffItem))
+            {
+                ComboBox diffCombo = diffItem.Editor as ComboBox;
+                if (diffCombo != null)
+                {
+                    diffCombo.SelectedIndexChanged += OnDifficultySelectionChanged;
+                }
+            }
+
+            foreach (SettingRowItem item in _allRows)
+            {
+                if (!DifficultyPresets.IsPresetKey(item.Def.Key))
+                {
+                    continue;
+                }
+
+                if (item.Def.ControlType == SettingControlType.Toggle)
+                {
+                    ToggleSwitch toggle = (ToggleSwitch)item.Editor;
+                    toggle.CheckedChanged += OnPresetSettingChanged;
+                }
+                else if (item.Def.ControlType == SettingControlType.Dropdown)
+                {
+                    ComboBox combo = (ComboBox)item.Editor;
+                    combo.SelectedIndexChanged += OnPresetSettingChanged;
+                }
+                else
+                {
+                    TextBox txt = (TextBox)item.Editor;
+                    txt.TextChanged += OnPresetSettingChanged;
+                }
+            }
+        }
+
+        private void OnDifficultySelectionChanged(object sender, EventArgs e)
+        {
+            if (_isUpdatingDifficulty)
+            {
+                return;
+            }
+
+            ComboBox combo = sender as ComboBox;
+            if (combo == null || combo.SelectedItem == null)
+            {
+                return;
+            }
+
+            string selected = combo.SelectedItem.ToString();
+            Dictionary<string, string> preset;
+            if (!DifficultyPresets.TryGetPreset(selected, out preset))
+            {
+                // "None" means custom — leave all current values untouched
+                return;
+            }
+
+            _isUpdatingDifficulty = true;
+            try
+            {
+                foreach (KeyValuePair<string, string> pair in preset)
+                {
+                    SettingRowItem row;
+                    if (_rowLookup.TryGetValue(pair.Key, out row))
+                    {
+                        SetEditorValue(row, pair.Value);
+                    }
+                }
+            }
+            finally
+            {
+                _isUpdatingDifficulty = false;
+            }
+        }
+
+        private void OnPresetSettingChanged(object sender, EventArgs e)
+        {
+            if (_isUpdatingDifficulty)
+            {
+                return;
+            }
+
+            SettingRowItem diffItem;
+            if (!_rowLookup.TryGetValue("Difficulty", out diffItem))
+            {
+                return;
+            }
+
+            ComboBox diffCombo = diffItem.Editor as ComboBox;
+            if (diffCombo == null)
+            {
+                return;
+            }
+
+            Dictionary<string, string> current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (SettingRowItem item in _allRows)
+            {
+                if (DifficultyPresets.IsPresetKey(item.Def.Key))
+                {
+                    current[item.Def.Key] = GetEditorValue(item);
+                }
+            }
+
+            string detected = DifficultyPresets.DetectMatchingDifficulty(current);
+
+            _isUpdatingDifficulty = true;
+            try
+            {
+                SelectComboValue(diffCombo, detected);
+            }
+            finally
+            {
+                _isUpdatingDifficulty = false;
+            }
+        }
+
+        private static void SetEditorValue(SettingRowItem item, string value)
+        {
+            if (item.Def.ControlType == SettingControlType.Toggle)
+            {
+                ToggleSwitch toggle = (ToggleSwitch)item.Editor;
+                toggle.Checked = string.Equals(value, "True", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (item.Def.ControlType == SettingControlType.Dropdown)
+            {
+                ComboBox combo = (ComboBox)item.Editor;
+                SelectComboValue(combo, value);
+            }
+            else
+            {
+                TextBox txt = (TextBox)item.Editor;
+                txt.Text = value ?? string.Empty;
+            }
+        }
+
+        private static void SelectComboValue(ComboBox combo, string value)
+        {
+            for (int i = 0; i < combo.Items.Count; i++)
+            {
+                object item = combo.Items[i];
+                if (item != null && string.Equals(item.ToString(), value, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (combo.SelectedIndex != i)
+                    {
+                        combo.SelectedIndex = i;
+                    }
+                    return;
+                }
+            }
         }
 
         private void SyncContentWidth()
@@ -691,7 +849,14 @@ namespace PalServerLauncher
                 }
                 else
                 {
-                    formatted = currentRaw.Trim();
+                    if (DifficultyPresets.IsDecimalPresetKey(item.Def.Key))
+                    {
+                        formatted = DifficultyPresets.FormatSixDecimals(currentRaw);
+                    }
+                    else
+                    {
+                        formatted = currentRaw.Trim();
+                    }
                 }
 
                 updates[item.Def.Key] = formatted;
