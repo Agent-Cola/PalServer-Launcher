@@ -17,6 +17,7 @@ A lightweight, standalone Windows GUI launcher (`PalServerLauncher.exe`) for run
   2. **RCON (Fallback)** — Sends `Save`, waits briefly, then sends `Shutdown 3 Server_stopping` if `RCONEnabled=True` and `AdminPassword` are set.
   3. **Ctrl+C (Last-resort fallback)** — Sends a console Ctrl+C signal if neither API is enabled (does **not** send an explicit save command beforehand). If the server hasn't exited after 45 seconds, you'll be prompted before any force close.
 - **Embedded Server Console** — Runs `Pal\Binaries\Win64\PalServer-Win64-Shipping-Cmd.exe` with the console window hidden (`CreateNoWindow`) and streams stdout/stderr live inside the launcher with UTF-8 support, ANSI color-code stripping, color-coded warnings/errors/launcher events, a 5,000-line rolling buffer, **Auto-scroll**, and **Clear**. If the wrapper `PalServer.exe` is used or stdout produces no lines, it automatically falls back to tailing `Pal\Saved\Logs\Pal.log`.
+- **Quick REST API & Full Settings UI** — Once `Pal\Saved\Config\WindowsServer\PalWorldSettings.ini` is detected, configure `AdminPassword`, `RESTAPIEnabled` (live green/red indicator), and `RESTAPIPort` directly in the main window, or click the **gear icon** next to `Save` to edit all other `PalWorldSettings.ini` options with ON/OFF toggles, dropdowns, textboxes, descriptions, and search filtering.
 - **Close Guard** — Closing the launcher while the server is running prompts you to **Save & Stop** first so you don't accidentally leave a process running or lose progress.
 
 ---

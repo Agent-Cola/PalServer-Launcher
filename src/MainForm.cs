@@ -49,6 +49,7 @@ namespace PalServerLauncher
         private CheckBox _chkRestApiEnabled;
         private TextBox _txtRestApiPort;
         private Button _btnSaveIni;
+        private Button _btnMoreSettings;
         private CheckBox _chkAutoScroll;
         private Button _btnClearLog;
         private RichTextBox _rtbConsole;
@@ -240,7 +241,7 @@ namespace PalServerLauncher
 
             TableLayoutPanel iniGrid = new TableLayoutPanel();
             iniGrid.Dock = DockStyle.Fill;
-            iniGrid.ColumnCount = 7;
+            iniGrid.ColumnCount = 8;
             iniGrid.RowCount = 1;
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Admin Password label
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f)); // Password textbox
@@ -249,6 +250,7 @@ namespace PalServerLauncher
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port label
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port textbox
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Save button
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Gear settings button
             iniGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             Label lblAdminPw = new Label();
@@ -310,9 +312,16 @@ namespace PalServerLauncher
             _btnSaveIni = CreateStyledButton("Save", AccentSave, Color.White, 76, 28);
             _btnSaveIni.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
             _btnSaveIni.Anchor = AnchorStyles.Right;
-            _btnSaveIni.Margin = new Padding(0);
+            _btnSaveIni.Margin = new Padding(0, 0, 8, 0);
             _btnSaveIni.Click += OnSaveIniClick;
             _toolTip.SetToolTip(_btnSaveIni, "Save AdminPassword, RESTAPIEnabled, and RESTAPIPort to PalWorldSettings.ini");
+
+            _btnMoreSettings = CreateStyledButton(string.Empty, AccentButton, TextPrimary, 34, 28);
+            _btnMoreSettings.Anchor = AnchorStyles.Right;
+            _btnMoreSettings.Margin = new Padding(0);
+            _btnMoreSettings.Paint += DrawGearIcon;
+            _btnMoreSettings.Click += OnMoreSettingsClick;
+            _toolTip.SetToolTip(_btnMoreSettings, "Configure all other PalWorldSettings.ini options");
 
             iniGrid.Controls.Add(lblAdminPw, 0, 0);
             iniGrid.Controls.Add(_txtAdminPassword, 1, 0);
@@ -321,6 +330,7 @@ namespace PalServerLauncher
             iniGrid.Controls.Add(lblRestPort, 4, 0);
             iniGrid.Controls.Add(_txtRestApiPort, 5, 0);
             iniGrid.Controls.Add(_btnSaveIni, 6, 0);
+            iniGrid.Controls.Add(_btnMoreSettings, 7, 0);
             _iniCard.Controls.Add(iniGrid);
 
             // --- Row 3: Console Header Strip ---
@@ -650,6 +660,81 @@ namespace PalServerLauncher
             }
             TimeSpan up = _controller.Uptime;
             _lblUptime.Text = string.Format("Uptime {0:00}:{1:00}:{2:00}", (int)up.TotalHours, up.Minutes, up.Seconds);
+        }
+
+        private void OnMoreSettingsClick(object sender, EventArgs e)
+        {
+            PalServerPaths paths = PalServerPaths.Resolve(_txtServerPath.Text);
+            if (!paths.IsValid || !File.Exists(paths.IniPath))
+            {
+                MessageBox.Show(
+                    this,
+                    "PalWorldSettings.ini was not found in \\Pal\\Saved\\Config\\WindowsServer\\.",
+                    "Settings Not Found",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                RefreshApiBadge();
+                return;
+            }
+
+            using (SettingsForm dlg = new SettingsForm(paths.IniPath, _controller.IsRunning, Icon))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.SettingsSaved)
+                {
+                    _loadedIniPath = string.Empty;
+                    RefreshApiBadge();
+                    AppendConsoleLine("[Launcher] Saved updated settings to PalWorldSettings.ini.", LogSuccessColor);
+                    if (_controller.IsRunning)
+                    {
+                        AppendConsoleLine("[Launcher] Restart the server for the new PalWorldSettings.ini values to take effect.", LogWarningColor);
+                    }
+                }
+            }
+        }
+
+        private static void DrawGearIcon(object sender, PaintEventArgs e)
+        {
+            Control c = sender as Control;
+            if (c == null)
+            {
+                return;
+            }
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            float cx = c.Width / 2f;
+            float cy = c.Height / 2f;
+            float outerR = 7.4f;
+            float innerR = 5.2f;
+            float holeR = 2.6f;
+            int teeth = 8;
+
+            Color iconColor = c.Enabled ? TextPrimary : TextDisabled;
+
+            using (GraphicsPath gear = new GraphicsPath())
+            {
+                int steps = teeth * 4;
+                PointF[] pts = new PointF[steps];
+                for (int i = 0; i < steps; i++)
+                {
+                    double angle = (Math.PI * 2.0 * i) / steps;
+                    int mod = i % 4;
+                    float r = (mod == 1 || mod == 2) ? outerR : innerR;
+                    pts[i] = new PointF(cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
+                }
+                gear.AddPolygon(pts);
+
+                using (SolidBrush brush = new SolidBrush(iconColor))
+                {
+                    g.FillPath(brush, gear);
+                }
+            }
+
+            using (SolidBrush holeBrush = new SolidBrush(c.BackColor))
+            {
+                g.FillEllipse(holeBrush, cx - holeR, cy - holeR, holeR * 2f, holeR * 2f);
+            }
         }
 
         private void OnSaveIniClick(object sender, EventArgs e)

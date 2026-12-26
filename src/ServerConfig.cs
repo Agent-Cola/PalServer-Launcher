@@ -271,25 +271,23 @@ namespace PalServerLauncher
 
             try
             {
-                string[] lines = File.ReadAllLines(iniPath, Encoding.UTF8);
+                string raw = File.ReadAllText(iniPath, Encoding.UTF8);
                 settings.FileFound = true;
 
-                string optionBlock = null;
-                foreach (string line in lines)
+                int optIndex = IndexOfOptionSettings(raw);
+                if (optIndex < 0)
                 {
-                    string trimmed = line.Trim();
-                    if (trimmed.StartsWith("OptionSettings=(", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int start = trimmed.IndexOf('(');
-                        int end = trimmed.LastIndexOf(')');
-                        if (start >= 0 && end > start)
-                        {
-                            optionBlock = trimmed.Substring(start + 1, end - start - 1);
-                            break;
-                        }
-                    }
+                    return settings;
                 }
 
+                int openParen = raw.IndexOf('(', optIndex);
+                int closeParen = FindMatchingCloseParen(raw, openParen);
+                if (openParen < 0 || closeParen < 0)
+                {
+                    return settings;
+                }
+
+                string optionBlock = raw.Substring(openParen + 1, closeParen - openParen - 1);
                 if (string.IsNullOrEmpty(optionBlock))
                 {
                     return settings;
@@ -336,7 +334,63 @@ namespace PalServerLauncher
             return settings;
         }
 
+        public static bool LoadAllOptions(string iniPath, out Dictionary<string, string> values, out string error)
+        {
+            values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            error = null;
+
+            if (string.IsNullOrEmpty(iniPath) || !File.Exists(iniPath))
+            {
+                error = "PalWorldSettings.ini was not found.";
+                return false;
+            }
+
+            try
+            {
+                string raw = File.ReadAllText(iniPath, Encoding.UTF8);
+                int optIndex = IndexOfOptionSettings(raw);
+                if (optIndex < 0)
+                {
+                    return true;
+                }
+
+                int openParen = raw.IndexOf('(', optIndex);
+                int closeParen = FindMatchingCloseParen(raw, openParen);
+                if (openParen < 0 || closeParen < 0)
+                {
+                    error = "Could not parse OptionSettings=(...) in PalWorldSettings.ini.";
+                    return false;
+                }
+
+                string inner = raw.Substring(openParen + 1, closeParen - openParen - 1);
+                values = ParseOptionPairs(inner);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         public static bool SaveRestApiSettings(string iniPath, string adminPassword, bool restApiEnabled, int restApiPort, out string error)
+        {
+            error = null;
+            if (restApiPort < 1 || restApiPort > 65535)
+            {
+                error = "REST API port must be between 1 and 65535.";
+                return false;
+            }
+
+            Dictionary<string, string> updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            updates["AdminPassword"] = FormatQuotedValue(adminPassword ?? string.Empty);
+            updates["RESTAPIEnabled"] = restApiEnabled ? "True" : "False";
+            updates["RESTAPIPort"] = restApiPort.ToString();
+
+            return SaveOptionUpdates(iniPath, updates, out error);
+        }
+
+        public static bool SaveOptionUpdates(string iniPath, Dictionary<string, string> formattedUpdates, out string error)
         {
             error = null;
             if (string.IsNullOrEmpty(iniPath) || !File.Exists(iniPath))
@@ -344,21 +398,16 @@ namespace PalServerLauncher
                 error = "PalWorldSettings.ini was not found.";
                 return false;
             }
-            if (restApiPort < 1 || restApiPort > 65535)
+
+            if (formattedUpdates == null || formattedUpdates.Count == 0)
             {
-                error = "REST API port must be between 1 and 65535.";
-                return false;
+                return true;
             }
 
             try
             {
                 string raw = File.ReadAllText(iniPath, Encoding.UTF8);
                 string newline = raw.Contains("\r\n") ? "\r\n" : "\n";
-
-                Dictionary<string, string> updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                updates["AdminPassword"] = FormatQuotedValue(adminPassword ?? string.Empty);
-                updates["RESTAPIEnabled"] = restApiEnabled ? "True" : "False";
-                updates["RESTAPIPort"] = restApiPort.ToString();
 
                 int optIndex = IndexOfOptionSettings(raw);
                 string updated;
@@ -373,25 +422,35 @@ namespace PalServerLauncher
                     }
 
                     string inner = raw.Substring(openParen + 1, closeParen - openParen - 1);
-                    string newInner = ReplaceOrAppendOptionValues(inner, updates);
+                    string newInner = ReplaceOrAppendOptionValues(inner, formattedUpdates);
                     updated = raw.Substring(0, openParen + 1) + newInner + raw.Substring(closeParen);
                 }
                 else
                 {
-                    string optionLine = string.Format(
-                        "OptionSettings=(AdminPassword={0},RESTAPIEnabled={1},RESTAPIPort={2})",
-                        updates["AdminPassword"],
-                        updates["RESTAPIEnabled"],
-                        updates["RESTAPIPort"]);
+                    StringBuilder optSb = new StringBuilder();
+                    optSb.Append("OptionSettings=(");
+                    bool first = true;
+                    foreach (KeyValuePair<string, string> pair in formattedUpdates)
+                    {
+                        if (!first)
+                        {
+                            optSb.Append(",");
+                        }
+                        optSb.Append(pair.Key);
+                        optSb.Append("=");
+                        optSb.Append(pair.Value);
+                        first = false;
+                    }
+                    optSb.Append(")");
 
                     if (raw.IndexOf("[/Script/Pal.PalGameWorldSettings]", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        updated = raw.TrimEnd('\r', '\n') + newline + optionLine + newline;
+                        updated = raw.TrimEnd('\r', '\n') + newline + optSb.ToString() + newline;
                     }
                     else
                     {
                         string prefix = raw.Length > 0 ? raw.TrimEnd('\r', '\n') + newline + newline : string.Empty;
-                        updated = prefix + "[/Script/Pal.PalGameWorldSettings]" + newline + optionLine + newline;
+                        updated = prefix + "[/Script/Pal.PalGameWorldSettings]" + newline + optSb.ToString() + newline;
                     }
                 }
 
@@ -406,7 +465,7 @@ namespace PalServerLauncher
             }
         }
 
-        private static string FormatQuotedValue(string value)
+        public static string FormatQuotedValue(string value)
         {
             StringBuilder sb = new StringBuilder();
             sb.Append('"');
@@ -560,6 +619,15 @@ namespace PalServerLauncher
                         valEnd++;
                     }
                 }
+                else if (j < len && inner[j] == '(')
+                {
+                    int closeIdx = FindMatchingCloseParen(inner, j);
+                    valEnd = closeIdx >= 0 ? closeIdx + 1 : len;
+                    while (valEnd < len && inner[valEnd] != ',')
+                    {
+                        valEnd++;
+                    }
+                }
                 else
                 {
                     int comma = inner.IndexOf(',', j);
@@ -656,6 +724,24 @@ namespace PalServerLauncher
                     while (i < len && text[i] != ',')
                     {
                         i++;
+                    }
+                }
+                else if (i < len && text[i] == '(')
+                {
+                    int closeIdx = FindMatchingCloseParen(text, i);
+                    if (closeIdx < 0)
+                    {
+                        valSb.Append(text.Substring(i).Trim());
+                        i = len;
+                    }
+                    else
+                    {
+                        valSb.Append(text.Substring(i, closeIdx - i + 1).Trim());
+                        i = closeIdx + 1;
+                        while (i < len && text[i] != ',')
+                        {
+                            i++;
+                        }
                     }
                 }
                 else
