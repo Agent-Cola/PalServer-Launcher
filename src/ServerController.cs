@@ -601,21 +601,140 @@ namespace PalServerLauncher
         private void HandleServerLine(string rawLine, bool isStderr)
         {
             string line = AnsiRegex.Replace(rawLine, string.Empty);
+            string decoded = DecodePackedUtf16Runs(line);
 
-            // Steamworks (tier0_s64.dll) frequently emits duplicate "Illegal termination of worker thread"
-            // assertions during Windows process teardown even after a clean save & shutdown.
-            if (_stopRequested && IsSteamworksShutdownAssertion(line))
+            string[] parts;
+            if (!object.ReferenceEquals(decoded, line))
             {
-                if (!_loggedSteamShutdownNote)
-                {
-                    _loggedSteamShutdownNote = true;
-                    Log("[Launcher] Note: Harmless Steamworks worker-thread assertion during shutdown suppressed.", LogLevel.Launcher);
-                }
-                return;
+                string normalized = decoded.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n');
+                parts = normalized.Split('\n');
+            }
+            else
+            {
+                parts = new string[] { line };
             }
 
-            LogLevel level = isStderr ? LogLevel.Error : ClassifyLine(line);
-            Log(line, level);
+            foreach (string part in parts)
+            {
+                // Steamworks (tier0_s64.dll) frequently emits duplicate "Illegal termination of worker thread"
+                // assertions during Windows process teardown even after a clean save & shutdown.
+                if (_stopRequested && IsSteamworksShutdownAssertion(part))
+                {
+                    if (!_loggedSteamShutdownNote)
+                    {
+                        _loggedSteamShutdownNote = true;
+                        Log("[Launcher] Note: Harmless Steamworks worker-thread assertion during shutdown suppressed.", LogLevel.Launcher);
+                    }
+                    continue;
+                }
+
+                LogLevel level = isStderr ? LogLevel.Error : ClassifyLine(part);
+                Log(part, level);
+            }
+        }
+
+        // Palworld dedicated server occasionally writes an ASCII string (e.g., "Game version ...")
+        // as UTF-16LE code units into the UTF-8 console stream, producing garbled CJK characters
+        // and swallowing the trailing newline. Detect and decode those runs without touching real CJK text.
+        internal static string DecodePackedUtf16Runs(string input)
+        {
+            if (string.IsNullOrEmpty(input) || input.Length < 6)
+            {
+                return input;
+            }
+
+            StringBuilder sb = null;
+            int i = 0;
+            int len = input.Length;
+
+            while (i < len)
+            {
+                if (IsAsciiPackedUtf16Char(input[i]))
+                {
+                    int start = i;
+                    while (i < len && IsAsciiPackedUtf16Char(input[i]))
+                    {
+                        i++;
+                    }
+
+                    int runLen = i - start;
+                    if (runLen >= 6 && LooksLikeDecodedAsciiRun(input, start, runLen))
+                    {
+                        if (sb == null)
+                        {
+                            sb = new StringBuilder(len + runLen);
+                            if (start > 0)
+                            {
+                                sb.Append(input, 0, start);
+                            }
+                        }
+
+                        for (int k = start; k < i; k++)
+                        {
+                            int code = (int)input[k];
+                            sb.Append((char)(code & 0xFF));
+                            sb.Append((char)((code >> 8) & 0xFF));
+                        }
+                    }
+                    else if (sb != null)
+                    {
+                        sb.Append(input, start, runLen);
+                    }
+                }
+                else
+                {
+                    if (sb != null)
+                    {
+                        sb.Append(input[i]);
+                    }
+                    i++;
+                }
+            }
+
+            return sb != null ? sb.ToString() : input;
+        }
+
+        private static bool IsAsciiPackedUtf16Char(char ch)
+        {
+            int code = (int)ch;
+            if (code < 0x0100)
+            {
+                return false;
+            }
+            int low = code & 0xFF;
+            int high = (code >> 8) & 0xFF;
+            return IsPrintableOrWhitespaceAscii(low) && IsPrintableOrWhitespaceAscii(high);
+        }
+
+        private static bool IsPrintableOrWhitespaceAscii(int b)
+        {
+            return (b >= 0x20 && b <= 0x7E) || b == 0x0A || b == 0x0D || b == 0x09;
+        }
+
+        private static bool LooksLikeDecodedAsciiRun(string text, int start, int runLen)
+        {
+            int totalBytes = runLen * 2;
+            int alphaNumSpace = 0;
+
+            for (int k = start; k < start + runLen; k++)
+            {
+                int code = (int)text[k];
+                int low = code & 0xFF;
+                int high = (code >> 8) & 0xFF;
+
+                if (IsAlphaNumOrSpace(low)) alphaNumSpace++;
+                if (IsAlphaNumOrSpace(high)) alphaNumSpace++;
+            }
+
+            return alphaNumSpace * 4 >= totalBytes * 3; // >= 75% alphanumeric or space
+        }
+
+        private static bool IsAlphaNumOrSpace(int b)
+        {
+            return b == 0x20 ||
+                   (b >= '0' && b <= '9') ||
+                   (b >= 'A' && b <= 'Z') ||
+                   (b >= 'a' && b <= 'z');
         }
 
         private static bool IsSteamworksShutdownAssertion(string line)
