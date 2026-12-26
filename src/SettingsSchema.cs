@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace PalServerLauncher
 {
@@ -201,6 +202,175 @@ namespace PalServerLauncher
             list.Add(Text("VoiceChatZeroVolumeDistance", c, "Voice Zero Volume Dist.", "Distance beyond which voice chat is silent.", "10000.000000", false));
 
             return list;
+        }
+    }
+
+    public static class DifficultyPresets
+    {
+        private static readonly string[] DecimalKeys = new string[]
+        {
+            "ExpRate",
+            "PalCaptureRate",
+            "CollectionDropRate",
+            "EnemyDropItemRate",
+            "PlayerDamageRateAttack",
+            "PlayerDamageRateDefense",
+            "PalDamageRateAttack",
+            "PalEggDefaultHatchingTime",
+            "PalStomachDecreaceRate",
+            "PlayerStomachDecreaceRate",
+            "WorkSpeedRate"
+        };
+
+        private static readonly HashSet<string> DecimalKeySet = new HashSet<string>(DecimalKeys, StringComparer.OrdinalIgnoreCase);
+
+        private static readonly Dictionary<string, Dictionary<string, string>> Presets = BuildPresets();
+
+        private static readonly HashSet<string> AllPresetKeys = BuildAllPresetKeys();
+
+        private static Dictionary<string, Dictionary<string, string>> BuildPresets()
+        {
+            Dictionary<string, Dictionary<string, string>> map =
+                new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+            Dictionary<string, string> casual = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            casual["ExpRate"] = "2.500000";
+            casual["PalCaptureRate"] = "1.500000";
+            casual["CollectionDropRate"] = "2.000000";
+            casual["EnemyDropItemRate"] = "1.500000";
+            casual["PlayerDamageRateAttack"] = "1.500000";
+            casual["PlayerDamageRateDefense"] = "0.500000";
+            casual["PalDamageRateAttack"] = "1.000000";
+            casual["PalEggDefaultHatchingTime"] = "5.000000";
+            casual["PalStomachDecreaceRate"] = "0.500000";
+            casual["PlayerStomachDecreaceRate"] = "0.500000";
+            casual["WorkSpeedRate"] = "1.500000";
+            casual["DeathPenalty"] = "None";
+            casual["bEnableInvaderEnemy"] = "False";
+            map["Casual"] = casual;
+
+            Dictionary<string, string> normal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            normal["ExpRate"] = "1.000000";
+            normal["PalCaptureRate"] = "1.000000";
+            normal["CollectionDropRate"] = "1.000000";
+            normal["EnemyDropItemRate"] = "1.000000";
+            normal["PlayerDamageRateAttack"] = "1.000000";
+            normal["PlayerDamageRateDefense"] = "1.000000";
+            normal["PalDamageRateAttack"] = "1.000000";
+            normal["PalEggDefaultHatchingTime"] = "10.000000";
+            normal["PalStomachDecreaceRate"] = "1.000000";
+            normal["PlayerStomachDecreaceRate"] = "1.000000";
+            normal["WorkSpeedRate"] = "1.000000";
+            normal["DeathPenalty"] = "Item";
+            normal["bEnableInvaderEnemy"] = "True";
+            map["Normal"] = normal;
+
+            Dictionary<string, string> hard = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            hard["ExpRate"] = "0.700000";
+            hard["PalCaptureRate"] = "0.800000";
+            hard["CollectionDropRate"] = "1.000000";
+            hard["EnemyDropItemRate"] = "0.500000";
+            hard["PlayerDamageRateAttack"] = "0.800000";
+            hard["PlayerDamageRateDefense"] = "1.500000";
+            hard["PalDamageRateAttack"] = "0.800000";
+            hard["PalEggDefaultHatchingTime"] = "72.000000";
+            hard["PalStomachDecreaceRate"] = "1.000000";
+            hard["PlayerStomachDecreaceRate"] = "1.000000";
+            hard["WorkSpeedRate"] = "1.000000";
+            hard["DeathPenalty"] = "All";
+            hard["bEnableInvaderEnemy"] = "True";
+            map["Hard"] = hard;
+
+            return map;
+        }
+
+        private static HashSet<string> BuildAllPresetKeys()
+        {
+            HashSet<string> keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, Dictionary<string, string>> preset in Presets)
+            {
+                foreach (string key in preset.Value.Keys)
+                {
+                    keys.Add(key);
+                }
+            }
+            return keys;
+        }
+
+        public static bool IsPresetKey(string key)
+        {
+            return !string.IsNullOrEmpty(key) && AllPresetKeys.Contains(key);
+        }
+
+        public static bool IsDecimalPresetKey(string key)
+        {
+            return !string.IsNullOrEmpty(key) && DecimalKeySet.Contains(key);
+        }
+
+        public static bool TryGetPreset(string difficulty, out Dictionary<string, string> preset)
+        {
+            if (string.IsNullOrEmpty(difficulty))
+            {
+                preset = null;
+                return false;
+            }
+            return Presets.TryGetValue(difficulty, out preset);
+        }
+
+        public static string FormatSixDecimals(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return raw;
+            }
+            double parsed;
+            if (double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
+            {
+                return parsed.ToString("0.000000", CultureInfo.InvariantCulture);
+            }
+            return raw.Trim();
+        }
+
+        public static string DetectMatchingDifficulty(Dictionary<string, string> currentValues)
+        {
+            if (currentValues == null)
+            {
+                return "None";
+            }
+
+            string[] order = new string[] { "Casual", "Normal", "Hard" };
+            foreach (string name in order)
+            {
+                Dictionary<string, string> preset = Presets[name];
+                bool allMatch = true;
+
+                foreach (KeyValuePair<string, string> pair in preset)
+                {
+                    string actual;
+                    if (!currentValues.TryGetValue(pair.Key, out actual) || actual == null)
+                    {
+                        allMatch = false;
+                        break;
+                    }
+
+                    string normalizedActual = IsDecimalPresetKey(pair.Key)
+                        ? FormatSixDecimals(actual)
+                        : actual.Trim();
+
+                    if (!string.Equals(normalizedActual, pair.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        allMatch = false;
+                        break;
+                    }
+                }
+
+                if (allMatch)
+                {
+                    return name;
+                }
+            }
+
+            return "None";
         }
     }
 }
