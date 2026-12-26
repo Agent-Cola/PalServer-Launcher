@@ -95,8 +95,8 @@ namespace PalServerLauncher
             root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Feature 1: Path selector
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Feature 2: Buttons & status
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // REST API / AdminPassword settings (when INI found)
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // Feature 2: Buttons & status
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // CLI header bar
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); // Feature 3: Embedded CLI
 
@@ -396,8 +396,8 @@ namespace PalServerLauncher
             cliFrame.Controls.Add(_rtbConsole);
 
             root.Controls.Add(pathCard, 0, 0);
-            root.Controls.Add(ctrlCard, 0, 1);
-            root.Controls.Add(_iniCard, 0, 2);
+            root.Controls.Add(_iniCard, 0, 1);
+            root.Controls.Add(ctrlCard, 0, 2);
             root.Controls.Add(cliHeader, 0, 3);
             root.Controls.Add(cliFrame, 0, 4);
             Controls.Add(root);
