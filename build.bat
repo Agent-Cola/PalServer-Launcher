@@ -22,6 +22,8 @@ echo Compiling PalServerLauncher.exe...
     "%~dp0src\Program.cs" ^
     "%~dp0src\ServerConfig.cs" ^
     "%~dp0src\ServerController.cs" ^
+    "%~dp0src\SettingsSchema.cs" ^
+    "%~dp0src\SettingsForm.cs" ^
     "%~dp0src\MainForm.cs"
 
 if errorlevel 1 (
