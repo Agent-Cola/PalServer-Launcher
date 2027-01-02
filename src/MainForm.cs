@@ -46,7 +46,7 @@ namespace PalServerLauncher
         private Panel _iniCard;
         private TextBox _txtAdminPassword;
         private Button _btnTogglePassword;
-        private CheckBox _chkRestApiEnabled;
+        private ToggleSwitch _tglRestApiEnabled;
         private TextBox _txtRestApiPort;
         private Button _btnSaveIni;
         private Button _btnMoreSettings;
@@ -75,7 +75,7 @@ namespace PalServerLauncher
 
         private void InitializeUi()
         {
-            Text = "Palworld Dedicated Server Launcher";
+            Text = "Palworld Server Launcher";
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(920, 640);
             MinimumSize = new Size(720, 460);
@@ -241,12 +241,13 @@ namespace PalServerLauncher
 
             TableLayoutPanel iniGrid = new TableLayoutPanel();
             iniGrid.Dock = DockStyle.Fill;
-            iniGrid.ColumnCount = 8;
+            iniGrid.ColumnCount = 9;
             iniGrid.RowCount = 1;
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Admin Password label
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f)); // Password textbox
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Show/Hide button
-            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // RESTAPIEnabled checkbox
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // REST API label
+            iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // RESTAPIEnabled toggle
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port label
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Port textbox
             iniGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Save button
@@ -282,14 +283,18 @@ namespace PalServerLauncher
                 _btnTogglePassword.Text = show ? "Hide" : "Show";
             };
 
-            _chkRestApiEnabled = new CheckBox();
-            _chkRestApiEnabled.AutoSize = false;
-            _chkRestApiEnabled.Size = new Size(148, 22);
-            _chkRestApiEnabled.Anchor = AnchorStyles.Left;
-            _chkRestApiEnabled.Margin = new Padding(0, 0, 14, 0);
-            _chkRestApiEnabled.CheckedChanged += delegate { UpdateRestApiCheckboxStyle(); };
-            _toolTip.SetToolTip(_chkRestApiEnabled, "RESTAPIEnabled in PalWorldSettings.ini");
-            UpdateRestApiCheckboxStyle();
+            Label lblRestApi = new Label();
+            lblRestApi.Text = "REST API:";
+            lblRestApi.ForeColor = TextPrimary;
+            lblRestApi.AutoSize = true;
+            lblRestApi.Anchor = AnchorStyles.Left;
+            lblRestApi.Margin = new Padding(0, 0, 6, 0);
+
+            _tglRestApiEnabled = new ToggleSwitch();
+            _tglRestApiEnabled.Size = new Size(70, 26);
+            _tglRestApiEnabled.Anchor = AnchorStyles.Left;
+            _tglRestApiEnabled.Margin = new Padding(0, 0, 14, 0);
+            _toolTip.SetToolTip(_tglRestApiEnabled, "RESTAPIEnabled in PalWorldSettings.ini");
 
             Label lblRestPort = new Label();
             lblRestPort.Text = "Port:";
@@ -326,11 +331,12 @@ namespace PalServerLauncher
             iniGrid.Controls.Add(lblAdminPw, 0, 0);
             iniGrid.Controls.Add(_txtAdminPassword, 1, 0);
             iniGrid.Controls.Add(_btnTogglePassword, 2, 0);
-            iniGrid.Controls.Add(_chkRestApiEnabled, 3, 0);
-            iniGrid.Controls.Add(lblRestPort, 4, 0);
-            iniGrid.Controls.Add(_txtRestApiPort, 5, 0);
-            iniGrid.Controls.Add(_btnSaveIni, 6, 0);
-            iniGrid.Controls.Add(_btnMoreSettings, 7, 0);
+            iniGrid.Controls.Add(lblRestApi, 3, 0);
+            iniGrid.Controls.Add(_tglRestApiEnabled, 4, 0);
+            iniGrid.Controls.Add(lblRestPort, 5, 0);
+            iniGrid.Controls.Add(_txtRestApiPort, 6, 0);
+            iniGrid.Controls.Add(_btnSaveIni, 7, 0);
+            iniGrid.Controls.Add(_btnMoreSettings, 8, 0);
             _iniCard.Controls.Add(iniGrid);
 
             // --- Row 3: Console Header Strip ---
@@ -766,7 +772,7 @@ namespace PalServerLauncher
             }
 
             string password = _txtAdminPassword.Text;
-            bool enabled = _chkRestApiEnabled.Checked;
+            bool enabled = _tglRestApiEnabled.Checked;
 
             string err;
             if (!PalWorldIniSettings.SaveRestApiSettings(paths.IniPath, password, enabled, port, out err))
@@ -796,20 +802,6 @@ namespace PalServerLauncher
             if (_controller.IsRunning)
             {
                 AppendConsoleLine("[Launcher] Restart the server for the new PalWorldSettings.ini values to take effect.", LogWarningColor);
-            }
-        }
-
-        private void UpdateRestApiCheckboxStyle()
-        {
-            if (_chkRestApiEnabled.Checked)
-            {
-                _chkRestApiEnabled.Text = "REST API Enabled";
-                _chkRestApiEnabled.ForeColor = LogSuccessColor;
-            }
-            else
-            {
-                _chkRestApiEnabled.Text = "REST API Disabled";
-                _chkRestApiEnabled.ForeColor = LogErrorColor;
             }
         }
 
@@ -845,8 +837,7 @@ namespace PalServerLauncher
                 if (!string.Equals(_loadedIniPath, paths.IniPath, StringComparison.OrdinalIgnoreCase))
                 {
                     _txtAdminPassword.Text = ini.AdminPassword;
-                    _chkRestApiEnabled.Checked = ini.RestApiEnabled;
-                    UpdateRestApiCheckboxStyle();
+                    _tglRestApiEnabled.Checked = ini.RestApiEnabled;
                     _txtRestApiPort.Text = ini.RestApiPort.ToString();
                     _loadedIniPath = paths.IniPath;
                 }
